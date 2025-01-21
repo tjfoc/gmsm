@@ -16,6 +16,7 @@ limitations under the License.
 package sm4
 
 import (
+	"bytes"
 	"fmt"
 	"reflect"
 	"testing"
@@ -150,4 +151,28 @@ func testCompare(key1, key2 []byte) bool {
 		}
 	}
 	return true
+}
+
+func BenchmarkSm4EcbEncode(b *testing.B) {
+	key := []byte("0123456789abcdef")
+	data := bytes.Repeat([]byte("0123456789abcdef"), 10)
+
+	for i := 0; i < b.N; i++ {
+		_, err := Sm4Ecb(key, data, true)
+		if err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+func BenchmarkSm4EcbDecode(b *testing.B) {
+	key := []byte("0123456789abcdef")
+	data := []byte("13278c63b7305e3c131cdbbbe6f59b8613278c63b7305e3c131cdbbbe6f59b8613278c63b7305e3c131cdbbbe6f59b8613278c63b7305e3c131cdbbbe6f59b8613278c63b7305e3c131cdbbbe6f59b8613278c63b7305e3c131cdbbbe6f59b8613278c63b7305e3c131cdbbbe6f59b8613278c63b7305e3c131cdbbbe6f59b8613278c63b7305e3c131cdbbbe6f59b8613278c63b7305e3c131cdbbbe6f59b86d14d7078d2f3a67fe00d3221dbb1d556")
+
+	for i := 0; i < b.N; i++ {
+		_, err := Sm4Ecb(key, data, false)
+		if err != nil {
+			b.Fatal(err)
+		}
+	}
 }
