@@ -355,17 +355,11 @@ func Sm4Ecb(key []byte, in []byte, mode bool) (out []byte, err error) {
 	}
 	if mode {
 		for i := 0; i < len(inData)/16; i++ {
-			in_tmp := inData[i*16 : i*16+16]
-			out_tmp := make([]byte, 16)
-			c.Encrypt(out_tmp, in_tmp)
-			copy(out[i*16:i*16+16], out_tmp)
+			c.Encrypt(out[i*16:i*16+16], inData[i*16:i*16+16])
 		}
 	} else {
 		for i := 0; i < len(inData)/16; i++ {
-			in_tmp := inData[i*16 : i*16+16]
-			out_tmp := make([]byte, 16)
-			c.Decrypt(out_tmp, in_tmp)
-			copy(out[i*16:i*16+16], out_tmp)
+			c.Decrypt(out[i*16:i*16+16], inData[i*16:i*16+16])
 		}
 		out, _ = pkcs7UnPadding(out)
 	}
