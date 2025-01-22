@@ -19,7 +19,6 @@ modified by Jack, 2017 Oct
 package sm4
 
 import (
-	"bytes"
 	"crypto/cipher"
 	"errors"
 	"strconv"
@@ -268,8 +267,10 @@ func xor(in, iv []byte) (out []byte) {
 
 func pkcs7Padding(src []byte) []byte {
 	padding := BlockSize - len(src)%BlockSize
-	padtext := bytes.Repeat([]byte{byte(padding)}, padding)
-	return append(src, padtext...)
+	for i := 0; i < padding; i++ {
+		src = append(src, byte(padding))
+	}
+	return src
 }
 
 func pkcs7UnPadding(src []byte) ([]byte, error) {

@@ -16,6 +16,7 @@ limitations under the License.
 package sm4
 
 import (
+	"bytes"
 	"fmt"
 	"reflect"
 	"testing"
@@ -150,4 +151,22 @@ func testCompare(key1, key2 []byte) bool {
 		}
 	}
 	return true
+}
+
+func TestPkcs7Padding(t *testing.T) {
+	src := []byte("0123456789abcdef")
+	src = pkcs7Padding(src)
+
+	want := []byte{48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 97, 98, 99, 100, 101, 102, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16}
+	if !bytes.Equal(src, want) {
+		t.Errorf("want %v, got %v", want, src)
+	}
+}
+
+func BenchmarkPkcs7Padding(b *testing.B) {
+	for i := 0; i < b.N; i++ {
+		src := []byte("0123456789abcdef")
+		src = pkcs7Padding(src)
+		_ = src
+	}
 }
