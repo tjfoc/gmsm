@@ -12,15 +12,15 @@ func Decompress(a []byte) *PublicKey {
 	x := new(big.Int).SetBytes(a[1:])
 	curve := sm2P256
 	sm2P256FromBig(&xx, x)
-	sm2P256Square(&xx3, &xx)       // x3 = x ^ 2
-	sm2P256Mul(&xx3, &xx3, &xx)    // x3 = x ^ 2 * x
-	sm2P256Mul(&aa, &curve.a, &xx) // a = a * x
-	sm2P256Add(&xx3, &xx3, &aa)
-	sm2P256Add(&xx3, &xx3, &curve.b)
+	sm2P256Square(&xx3, &xx)         // x3 = x ^ 2
+	sm2P256Mul(&xx3, &xx3, &xx)      // x3 = x ^ 2 * x
+	sm2P256Mul(&aa, &curve.a, &xx)   // a = a * x
+	sm2P256Add(&xx3, &xx3, &aa)      // x3 = x3 + a * x
+	sm2P256Add(&xx3, &xx3, &curve.b) // x3 = x3 + a * x + b
 
 	y2 := sm2P256ToBig(&xx3)
 	y := new(big.Int).ModSqrt(y2, sm2P256.P)
-	if getLastBit(y) != uint(a[0]) {
+	if getLastBit(y) != uint(a[0]&1) {
 		y.Sub(sm2P256.P, y)
 	}
 	return &PublicKey{
@@ -32,10 +32,13 @@ func Decompress(a []byte) *PublicKey {
 
 func Compress(a *PublicKey) []byte {
 	buf := []byte{}
-	yp := getLastBit(a.Y)
 	buf = append(buf, a.X.Bytes()...)
 	if n := len(a.X.Bytes()); n < 32 {
 		buf = append(zeroByteSlice()[:(32-n)], buf...)
+	}
+	yp := 0x02
+	if getLastBit(a.Y) == 0x01 {
+		yp = 0x03
 	}
 	buf = append([]byte{byte(yp)}, buf...)
 	return buf
