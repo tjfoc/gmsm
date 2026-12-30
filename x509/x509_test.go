@@ -504,3 +504,32 @@ func TestReadPublicKeyFromHexCheck(t *testing.T) {
 		}
 	}
 }
+
+func TestParseSm2PublicKeyInvalidPoint(t *testing.T) {
+	c := sm2.P256Sm2()
+	params := c.Params()
+	der, err := MarshalSm2PublicKey(&sm2.PublicKey{Curve: c, X: params.Gx, Y: params.Gy})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pub, err := ParseSm2PublicKey(der)
+	if err != nil || pub.X.Cmp(params.Gx) != 0 || pub.Y.Cmp(params.Gy) != 0 {
+		t.Fatalf("ParseSm2PublicKey(G) = %v, %v", pub, err)
+	}
+	// 点在 SPKI 的最后 64 字节
+	for _, tc := range []struct {
+		name  string
+		point []byte
+	}{
+		{"(0, 0)", make([]byte, 64)},
+		{"not on curve", append(fixedBytes(params.Gx, 32),
+			fixedBytes(new(big.Int).Add(params.Gy, big.NewInt(1)), 32)...)},
+		{"y = p", append(fixedBytes(params.Gx, 32), fixedBytes(params.P, 32)...)},
+	} {
+		bad := append([]byte{}, der[:len(der)-64]...)
+		bad = append(bad, tc.point...)
+		if pub, err := ParseSm2PublicKey(bad); err == nil {
+			t.Errorf("%s: ParseSm2PublicKey = %v, want error", tc.name, pub)
+		}
+	}
+}
