@@ -21,10 +21,12 @@ import (
 	"crypto/rsa"
 	"crypto/x509/pkix"
 	"encoding/asn1"
+	"encoding/hex"
 	"fmt"
 	"math/big"
 	"net"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -446,5 +448,59 @@ func TestCreateRevocationList(t *testing.T) {
 					parsedCRL.TBSCertList.Extensions[2:], tc.template.ExtraExtensions)
 			}
 		})
+	}
+}
+
+// x 的大端编码，左侧补零到 size 字节
+func fixedBytes(x *big.Int, size int) []byte {
+	b := x.Bytes()
+	return append(make([]byte, size-len(b)), b...)
+}
+
+// 横坐标很小的曲线点 (x, y)。x + p 小于 2^256，按模 p 仍满足曲线方程，但坐标不在 [0, p) 内
+func smallXPoint(t *testing.T) (x, y *big.Int) {
+	params := sm2.P256Sm2().Params()
+	for i := int64(1); i < 1000; i++ {
+		x = big.NewInt(i)
+		// y^2 = x^3 - 3x + b
+		y2 := new(big.Int).Exp(x, big.NewInt(3), params.P)
+		y2.Sub(y2, new(big.Int).Mul(x, big.NewInt(3)))
+		y2.Add(y2, params.B)
+		y2.Mod(y2, params.P)
+		if y = new(big.Int).ModSqrt(y2, params.P); y != nil {
+			return x, y
+		}
+	}
+	t.Fatal("no small x on the curve")
+	return nil, nil
+}
+
+func TestReadPublicKeyFromHexCheck(t *testing.T) {
+	c := sm2.P256Sm2()
+	params := c.Params()
+	x, y := smallXPoint(t)
+	coords := func(x, y *big.Int) string {
+		return hex.EncodeToString(fixedBytes(x, 32)) + hex.EncodeToString(fixedBytes(y, 32))
+	}
+	for _, tc := range []struct {
+		name, hex string
+	}{
+		{"(0, 0)", strings.Repeat("0", 128)},
+		{"(0, 0) with prefix", "04" + strings.Repeat("0", 128)},
+		{"not on curve", coords(params.Gx, new(big.Int).Add(params.Gy, big.NewInt(1)))},
+		{"x >= p", coords(new(big.Int).Add(x, params.P), y)},
+		{"y = p", coords(params.Gx, params.P)},
+	} {
+		if _, err := ReadPublicKeyFromHex(tc.hex); err == nil {
+			t.Errorf("%s: ReadPublicKeyFromHex accepted %s", tc.name, tc.hex)
+		}
+	}
+	for _, s := range []string{coords(params.Gx, params.Gy), "04" + coords(params.Gx, params.Gy), coords(x, y)} {
+		pub, err := ReadPublicKeyFromHex(s)
+		if err != nil {
+			t.Errorf("ReadPublicKeyFromHex(%s): %v", s, err)
+		} else if got := WritePublicKeyToHex(pub); got != "04"+strings.TrimPrefix(s, "04") {
+			t.Errorf("WritePublicKeyToHex(ReadPublicKeyFromHex(%s)) = %s", s, got)
+		}
 	}
 }
