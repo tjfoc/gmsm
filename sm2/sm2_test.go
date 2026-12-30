@@ -169,3 +169,42 @@ func TestKEB2(t *testing.T) {
 		t.Error("hash verfication failed")
 	}
 }
+
+func TestSm2SignPrivateKeyRange(t *testing.T) {
+	c := P256Sm2()
+	n := c.Params().N
+	msg := []byte("message")
+	key := func(d *big.Int) *PrivateKey {
+		priv := &PrivateKey{D: d}
+		priv.Curve = c
+		priv.X, priv.Y = c.ScalarBaseMult(new(big.Int).Mod(d, n).Bytes())
+		return priv
+	}
+	for _, d := range []*big.Int{
+		big.NewInt(0),
+		new(big.Int).Sub(n, big.NewInt(1)),
+		n,
+		new(big.Int).Add(n, big.NewInt(1)),
+		big.NewInt(-1),
+		new(big.Int).Sub(new(big.Int).Lsh(n, 1), big.NewInt(1)),
+	} {
+		priv := key(d)
+		if _, _, err := Sm2Sign(priv, msg, nil, rand.Reader); err == nil {
+			t.Errorf("Sm2Sign with d = %x succeeded", d)
+		}
+		if _, err := priv.Sign(rand.Reader, msg, nil); err == nil {
+			t.Errorf("Sign with d = %x succeeded", d)
+		}
+	}
+	for _, d := range []*big.Int{big.NewInt(1), new(big.Int).Sub(n, big.NewInt(2))} {
+		priv := key(d)
+		r, s, err := Sm2Sign(priv, msg, nil, rand.Reader)
+		if err != nil || !Sm2Verify(&priv.PublicKey, msg, nil, r, s) {
+			t.Errorf("Sm2Sign with d = %x: err = %v", d, err)
+		}
+		sig, err := priv.Sign(rand.Reader, msg, nil)
+		if err != nil || !priv.PublicKey.Verify(msg, sig) {
+			t.Errorf("Sign with d = %x: err = %v", d, err)
+		}
+	}
+}

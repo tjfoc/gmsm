@@ -147,6 +147,10 @@ func Sm2Sign(priv *PrivateKey, msg, uid []byte, random io.Reader) (r, s *big.Int
 	if N.Sign() == 0 {
 		return nil, nil, errZeroParam
 	}
+	// 私钥须在 [1, n-2] 内，d = n-1 时 1+d 没有逆元
+	if priv.D.Sign() <= 0 || priv.D.Cmp(new(big.Int).Sub(N, two)) > 0 {
+		return nil, nil, errors.New("sm2: invalid private key")
+	}
 	var k *big.Int
 	for { // 调整算法细节以实现SM2
 		for {
