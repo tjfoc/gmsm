@@ -106,12 +106,7 @@ func (pub *PublicKey) Sm3Digest(msg, uid []byte) ([]byte, error) {
 		return nil, err
 	}
 
-	e, err := msgHash(za, msg)
-	if err != nil {
-		return nil, err
-	}
-
-	return e.Bytes(), nil
+	return msgHashBytes(za, msg), nil
 }
 
 //****************************Encryption algorithm****************************//
@@ -432,11 +427,16 @@ func keyExchange(klen int, ida, idb []byte, pri *PrivateKey, pub *PublicKey, rpr
 	return k, S1, S2, nil
 }
 
-func msgHash(za, msg []byte) (*big.Int, error) {
+// msgHashBytes 保留完整的 32 字节摘要，包括前导零。
+func msgHashBytes(za, msg []byte) []byte {
 	e := sm3.New()
 	e.Write(za)
 	e.Write(msg)
-	return new(big.Int).SetBytes(e.Sum(nil)[:32]), nil
+	return e.Sum(nil)[:32]
+}
+
+func msgHash(za, msg []byte) (*big.Int, error) {
+	return new(big.Int).SetBytes(msgHashBytes(za, msg)), nil
 }
 
 // ZA = H256(ENTLA || IDA || a || b || xG || yG || xA || yA)
