@@ -299,7 +299,9 @@ func MarshalSm2UnecryptedPrivateKey(key *sm2.PrivateKey) ([]byte, error) {
 	priv.Version = 1
 	priv.NamedCurveOID = oidNamedCurveP256SM2
 	priv.PublicKey = asn1.BitString{Bytes: elliptic.Marshal(key.Curve, key.X, key.Y)}
-	priv.PrivateKey = key.D.Bytes()
+	d := key.D.Bytes()
+	priv.PrivateKey = make([]byte, (n.BitLen()+7)/8)
+	copy(priv.PrivateKey[len(priv.PrivateKey)-len(d):], d)
 	r.Version = 0
 	r.Algo = algo
 	r.PrivateKey, _ = asn1.Marshal(priv)
