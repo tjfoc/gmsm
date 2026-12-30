@@ -91,7 +91,12 @@ func ReadPrivateKeyFromHex(Dhex string) (*sm2.PrivateKey,error) {
 
 
 func WritePrivateKeyToHex(key *sm2.PrivateKey) string {
-	return key.D.Text(16)
+	c := key.D.Text(16)
+	// 补成偶数位，否则 ReadPrivateKeyFromHex 读不回来
+	if len(c)%2 == 1 {
+		c = "0" + c
+	}
+	return c
 }
 
 func ReadPublicKeyFromHex(Qhex string) (*sm2.PublicKey, error) {
