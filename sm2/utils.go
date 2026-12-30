@@ -2,6 +2,7 @@ package sm2
 
 import (
 	"encoding/asn1"
+	"errors"
 	"math/big"
 )
 
@@ -50,11 +51,17 @@ func SignDigitToSignData(r, s *big.Int) ([]byte, error) {
 }
 
 func SignDataToSignDigit(sign []byte) (*big.Int, *big.Int, error) {
-	var sm2Sign sm2Signature
-
-	_, err := asn1.Unmarshal(sign, &sm2Sign)
-	if err != nil {
-		return nil, nil, err
+	// encoding/asn1 限制内容长度小于 2^31，SEQUENCE 头最长为 6 字节。
+	var r, s big.Int
+	if uint64(len(sign)) >= 1<<31+6 || !parseSignature(sign, &r, &s) {
+		// 保留原有的 ASN.1 解码错误。
+		if _, err := asn1.Unmarshal(sign, new(sm2Signature)); err != nil {
+			return nil, nil, err
+		}
+		return nil, nil, errors.New("sm2: invalid signature")
 	}
-	return sm2Sign.R, sm2Sign.S, nil
+	if r.Sign() < 0 || s.Sign() < 0 {
+		return nil, nil, errors.New("sm2: invalid signature")
+	}
+	return &r, &s, nil
 }

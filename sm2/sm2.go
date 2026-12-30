@@ -80,20 +80,20 @@ func (priv *PrivateKey) Sign(random io.Reader, msg []byte, signer crypto.SignerO
 	return b.Bytes()
 }
 
-func (pub *PublicKey) Verify(msg []byte, sig []byte) bool {
-	var (
-		r, s  = &big.Int{}, &big.Int{}
-		inner cryptobyte.String
-	)
+func parseSignature(sig []byte, r, s *big.Int) bool {
+	var inner cryptobyte.String
 	input := cryptobyte.String(sig)
-	if !input.ReadASN1(&inner, cbasn1.SEQUENCE) ||
-		!input.Empty() ||
-		!inner.ReadASN1Integer(r) ||
-		!inner.ReadASN1Integer(s) ||
-		!inner.Empty() {
-		return false
-	}
-	return Sm2Verify(pub, msg, default_uid, r, s)
+	return input.ReadASN1(&inner, cbasn1.SEQUENCE) &&
+		input.Empty() &&
+		inner.ReadASN1Integer(r) &&
+		inner.ReadASN1Integer(s) &&
+		inner.Empty()
+}
+
+func (pub *PublicKey) Verify(msg []byte, sig []byte) bool {
+	var r, s big.Int
+	return parseSignature(sig, &r, &s) &&
+		Sm2Verify(pub, msg, default_uid, &r, &s)
 }
 
 func (pub *PublicKey) Sm3Digest(msg, uid []byte) ([]byte, error) {
