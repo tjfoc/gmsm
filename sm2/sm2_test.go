@@ -100,6 +100,33 @@ func BenchmarkSM2(t *testing.B) {
 	}
 }
 
+func TestSm2VerifyInfinity(t *testing.T) {
+	priv, err := GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := priv.Curve.Params().N
+	msg := []byte("message")
+	digest, err := priv.PublicKey.Sm3Digest(msg, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// r = e mod n，s = -r*d/(1+d) mod n，此时 [s]G + [r+s]P 为无穷远点
+	r := new(big.Int).Mod(new(big.Int).SetBytes(digest), n)
+	s := new(big.Int).Mul(r, priv.D)
+	s.Mul(s, new(big.Int).ModInverse(new(big.Int).Add(priv.D, big.NewInt(1)), n))
+	s.Neg(s)
+	s.Mod(s, n)
+	if r.Sign() == 0 || s.Sign() == 0 {
+		t.Skip("degenerate digest")
+	}
+	sig, _ := SignDigitToSignData(r, s)
+	if Sm2Verify(&priv.PublicKey, msg, nil, r, s) || Verify(&priv.PublicKey, digest, r, s) ||
+		priv.PublicKey.Verify(msg, sig) {
+		t.Error("signature with R = O accepted")
+	}
+}
+
 func TestKEB2(t *testing.T) {
 	ida := []byte{'1', '2', '3', '4', '5', '6', '7', '8',
 		'1', '2', '3', '4', '5', '6', '7', '8'}
