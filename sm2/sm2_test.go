@@ -18,6 +18,7 @@ package sm2
 import (
 	"bytes"
 	"crypto/rand"
+	"encoding/asn1"
 	"fmt"
 	"io/ioutil"
 	"math/big"
@@ -167,5 +168,80 @@ func TestKEB2(t *testing.T) {
 	}
 	if bytes.Compare(Sa, S2) != 0 {
 		t.Error("hash verfication failed")
+	}
+}
+
+func TestSignDataToSignDigitStrict(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		sig  []byte
+		r, s int64
+	}{
+		{"canonical", []byte{0x30, 0x06, 0x02, 0x01, 0x01, 0x02, 0x01, 0x01}, 1, 1},
+		{"zero", []byte{0x30, 0x06, 0x02, 0x01, 0x00, 0x02, 0x01, 0x00}, 0, 0},
+		{"leading zero byte", []byte{0x30, 0x07, 0x02, 0x02, 0x00, 0x80, 0x02, 0x01, 0x01}, 128, 1},
+	} {
+		r, s, err := SignDataToSignDigit(tc.sig)
+		if err != nil || r.Int64() != tc.r || s.Int64() != tc.s {
+			t.Errorf("%s: SignDataToSignDigit = %v, %v, %v", tc.name, r, s, err)
+		}
+	}
+	for _, tc := range []struct {
+		name string
+		sig  []byte
+	}{
+		{"trailing outside", []byte{0x30, 0x06, 0x02, 0x01, 0x01, 0x02, 0x01, 0x01, 0x00}},
+		{"trailing inside", []byte{0x30, 0x07, 0x02, 0x01, 0x01, 0x02, 0x01, 0x01, 0xff}},
+		{"extra integer", []byte{0x30, 0x09, 0x02, 0x01, 0x01, 0x02, 0x01, 0x01, 0x02, 0x01, 0x01}},
+		{"negative r", []byte{0x30, 0x06, 0x02, 0x01, 0xff, 0x02, 0x01, 0x01}},
+		{"negative s", []byte{0x30, 0x06, 0x02, 0x01, 0x01, 0x02, 0x01, 0x80}},
+		{"non-minimal integer", []byte{0x30, 0x07, 0x02, 0x02, 0x00, 0x01, 0x02, 0x01, 0x01}},
+	} {
+		if _, _, err := SignDataToSignDigit(tc.sig); err == nil {
+			t.Errorf("%s: SignDataToSignDigit accepted %x", tc.name, tc.sig)
+		}
+	}
+
+	// 对原来就无法解析的输入，保留 encoding/asn1 的错误类型。
+	if _, _, err := SignDataToSignDigit(nil); err == nil {
+		t.Fatal("empty signature accepted")
+	} else if _, ok := err.(asn1.SyntaxError); !ok {
+		t.Errorf("empty signature: got %T, want asn1.SyntaxError", err)
+	}
+	if _, _, err := SignDataToSignDigit([]byte{0x04, 0x00}); err == nil {
+		t.Fatal("OCTET STRING accepted")
+	} else if _, ok := err.(asn1.StructuralError); !ok {
+		t.Errorf("OCTET STRING: got %T, want asn1.StructuralError", err)
+	}
+
+	// 签名的编码可以解回原值，与 PrivateKey.Sign 的输出相同
+	priv, err := GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 16; i++ {
+		r, s, err := Sm2Sign(priv, []byte("message"), nil, rand.Reader)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sig, err := SignDigitToSignData(r, s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r2, s2, err := SignDataToSignDigit(sig)
+		if err != nil || r2.Cmp(r) != 0 || s2.Cmp(s) != 0 {
+			t.Fatalf("SignDataToSignDigit(%x) = %v, %v, %v", sig, r2, s2, err)
+		}
+	}
+	sig, err := priv.Sign(rand.Reader, []byte("message"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, s, err := SignDataToSignDigit(sig)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again, _ := SignDigitToSignData(r, s); !bytes.Equal(again, sig) {
+		t.Errorf("SignDigitToSignData(SignDataToSignDigit(%x)) = %x", sig, again)
 	}
 }
