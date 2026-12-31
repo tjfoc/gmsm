@@ -16,6 +16,7 @@ limitations under the License.
 package sm3
 
 import (
+	"bytes"
 	"fmt"
 	"io/ioutil"
 	"os"
@@ -60,5 +61,38 @@ func BenchmarkSm3(t *testing.B) {
 
 		hw.Sum(nil)
 		Sm3Sum(msg)
+	}
+}
+
+func TestSm3SumAppends(t *testing.T) {
+	msg := []byte("abc")
+	want := Sm3Sum(msg)
+	h := New()
+	h.Write(msg)
+
+	// 剩余容量不足 32 字节时新建数组，b 不变
+	b := []byte("prefix")
+	if got := h.Sum(b); !bytes.Equal(got, append([]byte("prefix"), want...)) {
+		t.Errorf("Sum(%q) = %x, want prefix followed by %x", b, got, want)
+	}
+	if string(b) != "prefix" {
+		t.Errorf("Sum changed its argument to %q", b)
+	}
+
+	// 剩余容量足够时追加在 b 的可见字节之后
+	buf := make([]byte, 6, 64)
+	copy(buf, "prefix")
+	got := h.Sum(buf)
+	if !bytes.Equal(got, append([]byte("prefix"), want...)) || &got[0] != &buf[0] {
+		t.Errorf("Sum(buf) = %x, want prefix followed by %x in place", got, want)
+	}
+
+	// 状态不变，可以重复调用，也可以继续写入
+	if got := h.Sum(nil); !bytes.Equal(got, want) {
+		t.Errorf("Sum(nil) after Sum(b) = %x, want %x", got, want)
+	}
+	h.Write([]byte("def"))
+	if got, want := h.Sum(nil), Sm3Sum([]byte("abcdef")); !bytes.Equal(got, want) {
+		t.Errorf("Sum(nil) after Write = %x, want %x", got, want)
 	}
 }
