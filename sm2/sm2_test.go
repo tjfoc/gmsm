@@ -23,6 +23,8 @@ import (
 	"math/big"
 	"os"
 	"testing"
+
+	"github.com/tjfoc/gmsm/sm3"
 )
 
 func TestSm2(t *testing.T) {
@@ -167,5 +169,27 @@ func TestKEB2(t *testing.T) {
 	}
 	if bytes.Compare(Sa, S2) != 0 {
 		t.Error("hash verfication failed")
+	}
+}
+
+func TestSm3DigestLength(t *testing.T) {
+	c := P256Sm2()
+	pub := &PublicKey{Curve: c, X: c.Params().Gx, Y: c.Params().Gy}
+	za, err := ZA(pub, default_uid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	leadingZero := false
+	for i := 0; i < 4096 && !leadingZero; i++ {
+		msg := []byte(fmt.Sprintf("message %d", i))
+		want := sm3.Sm3Sum(append(append([]byte{}, za...), msg...))
+		got, err := pub.Sm3Digest(msg, nil)
+		if err != nil || !bytes.Equal(got, want) {
+			t.Fatalf("Sm3Digest(%q) = %x, %v, want %x", msg, got, err, want)
+		}
+		leadingZero = want[0] == 0
+	}
+	if !leadingZero {
+		t.Fatal("no digest with a leading zero byte")
 	}
 }
