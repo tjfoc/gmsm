@@ -175,13 +175,16 @@ func MarshalSm2PublicKey(key *sm2.PublicKey) ([]byte, error) {
 	if key.Curve.Params() != sm2.P256Sm2().Params() {
 		return nil, errors.New("x509: unsupported elliptic curve")
 	}
+	if !validSm2PublicKey(key) {
+		return nil, errors.New("x509: invalid SM2 public key")
+	}
 	algo.Algorithm = oidSM2
 	algo.Parameters.Class = 0
 	algo.Parameters.Tag = 6
 	algo.Parameters.IsCompound = false
 	algo.Parameters.FullBytes = []byte{6, 8, 42, 129, 28, 207, 85, 1, 130, 45} // asn1.Marshal(asn1.ObjectIdentifier{1, 2, 156, 10197, 1, 301})
 	r.Algo = algo
-	r.BitString = asn1.BitString{Bytes: elliptic.Marshal(key.Curve, key.X, key.Y)}
+	r.BitString = asn1.BitString{Bytes: marshalValidatedPoint(key)}
 	return asn1.Marshal(r)
 }
 
@@ -291,6 +294,12 @@ func MarshalSm2UnecryptedPrivateKey(key *sm2.PrivateKey) ([]byte, error) {
 	var priv sm2PrivateKey
 	var algo pkix.AlgorithmIdentifier
 
+	// 私钥须在 [1, n-2] 内，公钥须有效
+	n := key.Curve.Params().N
+	if key.D.Sign() <= 0 || key.D.Cmp(new(big.Int).Sub(n, big.NewInt(2))) > 0 ||
+		!validSm2PublicKey(&key.PublicKey) {
+		return nil, errors.New("x509: invalid SM2 private key")
+	}
 	algo.Algorithm = oidSM2
 	algo.Parameters.Class = 0
 	algo.Parameters.Tag = 6
@@ -298,7 +307,7 @@ func MarshalSm2UnecryptedPrivateKey(key *sm2.PrivateKey) ([]byte, error) {
 	algo.Parameters.FullBytes = []byte{6, 8, 42, 129, 28, 207, 85, 1, 130, 45} // asn1.Marshal(asn1.ObjectIdentifier{1, 2, 156, 10197, 1, 301})
 	priv.Version = 1
 	priv.NamedCurveOID = oidNamedCurveP256SM2
-	priv.PublicKey = asn1.BitString{Bytes: elliptic.Marshal(key.Curve, key.X, key.Y)}
+	priv.PublicKey = asn1.BitString{Bytes: marshalValidatedPoint(&key.PublicKey)}
 	priv.PrivateKey = key.D.Bytes()
 	r.Version = 0
 	r.Algo = algo
@@ -368,4 +377,16 @@ func MarshalSm2PrivateKey(key *sm2.PrivateKey, pwd []byte) ([]byte, error) {
 		return MarshalSm2UnecryptedPrivateKey(key)
 	}
 	return MarshalSm2EcryptedPrivateKey(key, pwd)
+}
+
+// validSm2PublicKey 已检查坐标范围和曲线方程，直接按未压缩格式编码。
+func marshalValidatedPoint(key *sm2.PublicKey) []byte {
+	size := (key.Curve.Params().P.BitLen() + 7) / 8
+	x, y := key.X.Bytes(), key.Y.Bytes()
+	out := make([]byte, 1+2*size)
+	out[0] = 4
+	xField, yField := out[1:1+size], out[1+size:]
+	copy(xField[size-len(x):], x)
+	copy(yField[size-len(y):], y)
+	return out
 }

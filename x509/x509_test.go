@@ -16,7 +16,9 @@ limitations under the License.
 package x509
 
 import (
+	"bytes"
 	"crypto"
+	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/x509/pkix"
@@ -30,6 +32,26 @@ import (
 
 	"github.com/tjfoc/gmsm/sm2"
 )
+
+// 不是有效公钥的坐标
+func invalidPublicKeys(t *testing.T) []struct {
+	name string
+	pub  *sm2.PublicKey
+} {
+	c := sm2.P256Sm2()
+	params := c.Params()
+	x, y := smallXPoint(t)
+	return []struct {
+		name string
+		pub  *sm2.PublicKey
+	}{
+		{"(0, 0)", &sm2.PublicKey{Curve: c, X: new(big.Int), Y: new(big.Int)}},
+		{"nil coordinates", &sm2.PublicKey{Curve: c}},
+		{"not on curve", &sm2.PublicKey{Curve: c, X: params.Gx, Y: new(big.Int).Add(params.Gy, big.NewInt(1))}},
+		{"x >= p", &sm2.PublicKey{Curve: c, X: new(big.Int).Add(x, params.P), Y: y}},
+		{"negative x", &sm2.PublicKey{Curve: c, X: new(big.Int).Sub(params.Gx, params.P), Y: params.Gy}},
+	}
+}
 
 func TestX509(t *testing.T) {
 	priv, err := sm2.GenerateKey(nil) // 生成密钥对
@@ -446,5 +468,63 @@ func TestCreateRevocationList(t *testing.T) {
 					parsedCRL.TBSCertList.Extensions[2:], tc.template.ExtraExtensions)
 			}
 		})
+	}
+}
+
+func TestMarshalSm2PointEncoding(t *testing.T) {
+	// d = 107 时 Y 的首字节为零，d = 327 时 X 的首字节为零。
+	for _, d := range []int64{107, 327} {
+		key := keyFromD(big.NewInt(d))
+		want := elliptic.Marshal(key.Curve, key.X, key.Y)
+		pub, err := MarshalSm2PublicKey(&key.PublicKey)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var spki pkixPublicKey
+		if _, err := asn1.Unmarshal(pub, &spki); err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Equal(spki.BitString.Bytes, want) {
+			t.Errorf("d = %d: public key point = %x, want %x", d, spki.BitString.Bytes, want)
+		}
+		priv, err := MarshalSm2UnecryptedPrivateKey(key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var outer pkcs8
+		var inner sm2PrivateKey
+		if _, err := asn1.Unmarshal(priv, &outer); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := asn1.Unmarshal(outer.PrivateKey, &inner); err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Equal(inner.PublicKey.Bytes, want) {
+			t.Errorf("d = %d: embedded point = %x, want %x", d, inner.PublicKey.Bytes, want)
+		}
+	}
+}
+
+func TestMarshalInvalidKey(t *testing.T) {
+	for _, tc := range invalidPublicKeys(t) {
+		if der, err := MarshalSm2PublicKey(tc.pub); err == nil {
+			t.Errorf("%s: MarshalSm2PublicKey = %x, want error", tc.name, der)
+		}
+		priv := &sm2.PrivateKey{PublicKey: *tc.pub, D: big.NewInt(1)}
+		if der, err := MarshalSm2UnecryptedPrivateKey(priv); err == nil {
+			t.Errorf("%s: MarshalSm2UnecryptedPrivateKey = %x, want error", tc.name, der)
+		}
+	}
+	n := sm2.P256Sm2().Params().N
+	for _, d := range []*big.Int{big.NewInt(0), new(big.Int).Sub(n, big.NewInt(1)), n, big.NewInt(-1)} {
+		priv := keyFromD(d)
+		if priv.X.Sign() == 0 && priv.Y.Sign() == 0 {
+			// d ≡ 0 时公钥为 (0, 0)，换成 G，只检查私钥范围
+			priv = keyFromD(big.NewInt(1))
+			priv.D = d
+		}
+		if der, err := MarshalSm2UnecryptedPrivateKey(priv); err == nil {
+			t.Errorf("d = %x: MarshalSm2UnecryptedPrivateKey = %x, want error", d, der)
+		}
 	}
 }
