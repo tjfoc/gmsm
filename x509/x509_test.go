@@ -155,6 +155,40 @@ func TestX509(t *testing.T) {
 	}
 }
 
+func TestMarshalSm2UnecryptedPrivateKeyLength(t *testing.T) {
+	n := sm2.P256Sm2().Params().N
+	for _, d := range []*big.Int{big.NewInt(1), new(big.Int).Lsh(big.NewInt(1), 247), new(big.Int).Sub(n, big.NewInt(2))} {
+		key := keyFromD(d)
+		der, err := MarshalSm2UnecryptedPrivateKey(key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var outer pkcs8
+		var inner sm2PrivateKey
+		if _, err := asn1.Unmarshal(der, &outer); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := asn1.Unmarshal(outer.PrivateKey, &inner); err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Equal(inner.PrivateKey, fixedBytes(d, 32)) {
+			t.Errorf("d = %x: privateKey field is %x, want 32 bytes", d, inner.PrivateKey)
+		}
+		got, err := ParsePKCS8UnecryptedPrivateKey(der)
+		if err != nil || got.D.Cmp(d) != 0 || got.X.Cmp(key.X) != 0 || got.Y.Cmp(key.Y) != 0 {
+			t.Errorf("d = %x: round trip gives %v, %v", d, got, err)
+		}
+	}
+	// 对于非 SM2 曲线，允许导出返回错误，但不能 panic。
+	c := elliptic.P384()
+	for _, d := range []*big.Int{big.NewInt(1), new(big.Int).Sub(c.Params().N, big.NewInt(2))} {
+		key := &sm2.PrivateKey{D: d}
+		key.Curve = c
+		key.X, key.Y = c.ScalarBaseMult(d.Bytes())
+		_, _ = MarshalSm2UnecryptedPrivateKey(key)
+	}
+}
+
 func TestCreateRevocationList(t *testing.T) {
 	priv, err := sm2.GenerateKey(nil) // 生成密钥对
 	if err != nil {
