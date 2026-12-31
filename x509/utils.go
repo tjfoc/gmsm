@@ -109,6 +109,9 @@ func ReadPublicKeyFromHex(Qhex string) (*sm2.PublicKey, error) {
 	pub.Curve = sm2.P256Sm2()
 	pub.X = new(big.Int).SetBytes(q[:32])
 	pub.Y = new(big.Int).SetBytes(q[32:])
+	if !validSm2PublicKey(pub) {
+		return nil, errors.New("publicKey is not on the curve.")
+	}
 	return pub, nil
 }
 
@@ -280,6 +283,15 @@ func ParseSm2CertifateToX509(asn1data []byte) (*x509.Certificate, error) {
 	}
 	return sm2Cert.ToX509Certificate(), nil
 }
+// 公钥坐标不为 nil，在 [0, p) 内，且点在曲线上
+func validSm2PublicKey(key *sm2.PublicKey) bool {
+	p := key.Curve.Params().P
+	return key.X != nil && key.Y != nil &&
+		key.X.Sign() >= 0 && key.X.Cmp(p) < 0 &&
+		key.Y.Sign() >= 0 && key.Y.Cmp(p) < 0 &&
+		key.Curve.IsOnCurve(key.X, key.Y)
+}
+
 // 32byte
 func zeroByteSlice() []byte {
 	return []byte{

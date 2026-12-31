@@ -187,6 +187,9 @@ func Sm2Verify(pub *PublicKey, msg, uid []byte, r, s *big.Int) bool {
 	if r.Cmp(N) >= 0 || s.Cmp(N) >= 0 {
 		return false
 	}
+	if !validPublicKey(pub) {
+		return false
+	}
 	if len(uid) == 0 {
 		uid = default_uid
 	}
@@ -213,6 +216,15 @@ func Sm2Verify(pub *PublicKey, msg, uid []byte, r, s *big.Int) bool {
 	return x.Cmp(r) == 0
 }
 
+// 公钥坐标不为 nil，在 [0, p) 内，且点在曲线上
+func validPublicKey(pub *PublicKey) bool {
+	p := pub.Curve.Params().P
+	return pub.X != nil && pub.Y != nil &&
+		pub.X.Sign() >= 0 && pub.X.Cmp(p) < 0 &&
+		pub.Y.Sign() >= 0 && pub.Y.Cmp(p) < 0 &&
+		pub.Curve.IsOnCurve(pub.X, pub.Y)
+}
+
 /*
     za, err := ZA(pub, uid)
 	if err != nil {
@@ -229,6 +241,9 @@ func Verify(pub *PublicKey, hash []byte, r, s *big.Int) bool {
 		return false
 	}
 	if r.Cmp(N) >= 0 || s.Cmp(N) >= 0 {
+		return false
+	}
+	if !validPublicKey(pub) {
 		return false
 	}
 

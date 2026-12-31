@@ -169,3 +169,101 @@ func TestKEB2(t *testing.T) {
 		t.Error("hash verfication failed")
 	}
 }
+
+// 横坐标很小的曲线点 (x, y)。x + p 小于 2^256，按模 p 仍满足曲线方程，但坐标不在 [0, p) 内
+func smallXPoint(t *testing.T) (x, y *big.Int) {
+	params := P256Sm2().Params()
+	for i := int64(1); i < 1000; i++ {
+		x = big.NewInt(i)
+		// y^2 = x^3 - 3x + b
+		y2 := new(big.Int).Exp(x, big.NewInt(3), params.P)
+		y2.Sub(y2, new(big.Int).Mul(x, big.NewInt(3)))
+		y2.Add(y2, params.B)
+		y2.Mod(y2, params.P)
+		if y = new(big.Int).ModSqrt(y2, params.P); y != nil {
+			return x, y
+		}
+	}
+	t.Fatal("no small x on the curve")
+	return nil, nil
+}
+
+// 不知道私钥时构造摘要级 Verify 接受的 (e, r, s)：R = [u]G + [v]Q，s = u，r = v - u，e = r - x_R
+func digestSignature(pub *PublicKey) (e []byte, r, s *big.Int) {
+	c := pub.Curve
+	n := c.Params().N
+	u, v := big.NewInt(5), big.NewInt(7)
+	x1, y1 := c.ScalarBaseMult(u.Bytes())
+	x2, y2 := c.ScalarMult(pub.X, pub.Y, v.Bytes())
+	xr, _ := c.Add(x1, y1, x2, y2)
+	r = new(big.Int).Sub(v, u)
+	ev := new(big.Int).Sub(r, xr)
+	ev.Mod(ev, n)
+	b := ev.Bytes()
+	return append(make([]byte, 32-len(b)), b...), r, u
+}
+
+func TestSm2VerifyInvalidPublicKey(t *testing.T) {
+	c := P256Sm2()
+	params := c.Params()
+	msg := []byte("message")
+	one := big.NewInt(1)
+
+	// 公钥 (0, 0)：取 s = 1、r = (e + x_G) mod n，不需要私钥
+	zero := &PublicKey{Curve: c, X: new(big.Int), Y: new(big.Int)}
+	digest, err := zero.Sm3Digest(msg, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := new(big.Int).SetBytes(digest)
+	r.Add(r, params.Gx)
+	r.Mod(r, params.N)
+	sig, _ := SignDigitToSignData(r, one)
+	if Sm2Verify(zero, msg, nil, r, one) || zero.Verify(msg, sig) {
+		t.Error("forged signature under public key (0, 0) accepted")
+	}
+	if Verify(zero, nil, new(big.Int).Mod(params.Gx, params.N), one) {
+		t.Error("forged digest signature under public key (0, 0) accepted")
+	}
+
+	// 有效公钥 Q 和摘要级签名，坐标换成 x + p 后应拒绝
+	x, y := smallXPoint(t)
+	q := &PublicKey{Curve: c, X: x, Y: y}
+	e, r, s := digestSignature(q)
+	if !Verify(q, e, r, s) {
+		t.Fatal("digest signature under a valid public key rejected")
+	}
+	if Verify(&PublicKey{Curve: c, X: new(big.Int).Add(x, params.P), Y: y}, e, r, s) {
+		t.Error("public key with x >= p accepted")
+	}
+
+	// 其他无效公钥：不 panic，返回 false
+	priv, err := GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, s, err = Sm2Sign(priv, msg, nil, rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	digest, _ = priv.PublicKey.Sm3Digest(msg, nil)
+	sig, _ = SignDigitToSignData(r, s)
+	if !Sm2Verify(&priv.PublicKey, msg, nil, r, s) || !Verify(&priv.PublicKey, digest, r, s) ||
+		!priv.PublicKey.Verify(msg, sig) {
+		t.Fatal("valid signature rejected")
+	}
+	for _, tc := range []struct {
+		name string
+		pub  *PublicKey
+	}{
+		{"nil coordinates", &PublicKey{Curve: c}},
+		{"nil y", &PublicKey{Curve: c, X: priv.X}},
+		{"not on curve", &PublicKey{Curve: c, X: priv.X, Y: new(big.Int).Add(priv.Y, one)}},
+		{"negative x", &PublicKey{Curve: c, X: new(big.Int).Sub(priv.X, params.P), Y: priv.Y}},
+		{"y >= p", &PublicKey{Curve: c, X: priv.X, Y: new(big.Int).Add(priv.Y, params.P)}},
+	} {
+		if Sm2Verify(tc.pub, msg, nil, r, s) || Verify(tc.pub, digest, r, s) || tc.pub.Verify(msg, sig) {
+			t.Errorf("%s: invalid public key accepted", tc.name)
+		}
+	}
+}
